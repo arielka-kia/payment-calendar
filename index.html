@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Платежный календарь · Saby Bu</title>
+  <meta name="description" content="Планируйте поступления и выплаты по дням. Проверьте остатки на счетах и попробуйте устранить кассовый разрыв на демонстрационных данных.">
+  <meta name="theme-color" content="#263a4d">
+  <link rel="icon" href="assets/brand.svg">
+  <link rel="preload" href="assets/Regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="assets/Semibold.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="icons.js"></script>
+  <script defer src="model.js"></script>
+  <script defer src="calendar.js"></script>
+  <script defer src="panels.js"></script>
+</head>
+<body>
+  <div id="shell">
+    <aside id="sidebar" aria-label="Меню Saby"></aside>
+    <div id="mobile-veil" data-act="nav"></div>
+    <main>
+      <header id="top"></header>
+      <div id="workspace">
+        <section id="forecast" class="surface" aria-label="Прогноз остатка">
+          <div id="chart-head"></div>
+          <div id="chart"></div>
+        </section>
+        <div id="panes">
+          <section id="calendar" class="surface" aria-label="План по дням"></section>
+          <section id="details" class="surface" aria-label="Документы за день"></section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div id="tooltip" hidden></div>
+  <div id="pop" hidden></div>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
