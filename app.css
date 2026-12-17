@@ -429,3 +429,30 @@ dialog.drawer{width:min(485px,100%)}
  .moving,.moving *{cursor:grabbing!important;user-select:none}
  .drag-ghost{position:fixed;left:0;top:0;background:#23527f;color:white;font-size:.875rem;z-index:60;padding:9px 14px;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 4px 14px #1e426640;border-radius:8px;pointer-events:none}
 }
+
+/* Mass payments */
+.pay-check{appearance:auto;accent-color:#0588e5;width:17px;height:17px;flex:0 0 17px;margin:0;cursor:pointer}
+.pay-check:disabled{opacity:.42;cursor:default}
+.pay-day-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;background:#f3f8fd;border-bottom:1px solid #e4edf5;font-size:.81rem;flex:none}
+.pay-day-bar label,.pay-select-all label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.pay-day-total{margin-left:auto;color:#53687d;font-weight:600;white-space:nowrap}
+.pay-day-bar .primary{min-height:31px;padding:5px 12px;font-size:.84rem}
+.pay-status{font-weight:600}
+.pay-list-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #e7edf3;cursor:pointer}
+.pay-list-row>span{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.pay-list-row small,.pay-doc small{display:block;color:#738295;font-size:.77rem;overflow-wrap:anywhere}
+.pay-list-row>strong{flex-shrink:0;font-size:.9rem}
+.pay-disabled{opacity:.63;cursor:default}
+.pay-select-all{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:8px 0;border-bottom:1px solid #e7edf3;font-size:.85rem}
+.pay-account{border:1px solid #dfe6ee;border-radius:9px;margin:10px 0;padding:12px}
+.pay-account h4{display:flex;gap:7px;align-items:center;margin:0;font-size:.93rem}
+.pay-account h4>b{margin-left:auto;white-space:nowrap}
+.pay-group{border-top:1px solid #e7edf3;margin-top:10px;padding-top:6px}
+.pay-group .fin-line{font-size:.87rem;gap:8px}
+.pay-group .fin-line b{white-space:nowrap}
+.pay-doc span{min-width:0}
+.pay-foot{width:100%;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pay-foot .primary{white-space:normal;text-align:center;flex:1 1 190px}
+.pay-top{color:#0878ce;border:1px solid #c8dff2;padding-inline:12px;min-height:38px}
+@media(min-width:880px) and (max-width:1220px){#top{gap:7px}.pay-top{padding-inline:7px;font-size:.81rem}.actions{gap:4px}}
+@media(max-width:500px){.pay-top{min-height:33px;padding:4px 7px;font-size:.78rem}.pay-day-bar{padding-inline:10px}.pay-day-total{font-size:.76rem}.pay-list-row{gap:7px}}

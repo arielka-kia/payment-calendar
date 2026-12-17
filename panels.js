@@ -95,6 +95,7 @@ function showReadOnly(t){
 function openEntry(id='',kind='out',settings={}){
  const t=id?itemById(id):null;
  if(t?.done)return showReadOnly(t);
+ if(t&&paymentLocked(t))return showPaymentOrder(t);
  const dir=t?.dir||kind,transfer=dir==='transfer',incoming=dir==='in';
  if(transfer&&(S.org==='line'||S.ac==='alfa')&&!t&&!settings.from){
    return showPanel('Перевод между счетами',panelInfo('У ООО «Линия» в демо один счет. Чтобы проверить перевод между своими счетами, выберите ООО «Маяк».'),xbtn+primary('switch-mayak','Выбрать ООО «Маяк»'));
@@ -160,14 +161,14 @@ function suggestMove(t,amount){
  return first>END?shift(END,-1):first;
 }
 function movePanel(id,part=0,target='',reason=false){
- const t=itemById(id);if(!t||t.done||t.fixed)return;
+ const t=itemById(id);if(!t||t.done||t.fixed||paymentLocked(t))return;
  if(!t.day)return openEntry(t.id);
  const full=part<=0||part>=t.amount,defaultPart=full?Math.floor(t.amount/2):part;
  const when=target||suggestMove(t,full?t.amount:part),nextId=newId(),receipt=t.dir==='in';
  const bad=reason?risk(selected):'';
  const label=receipt?'поступление':t.dir==='transfer'?'перевод':'платеж';
  const issue=reason?`<div class="gap-head"><small>${longDate(selected.day)} · ${bankName(bad)}</small><b>Не хватает ${rub(-selected.balances[bad])}</b></div>`:'';
- const others=reason?selected.docs.filter(a=>a.ac===bad&&a.dir==='out'&&!a.fixed&&!a.done):[];
+ const others=reason?selected.docs.filter(a=>a.ac===bad&&a.dir==='out'&&!a.fixed&&!a.done&&!paymentLocked(a)):[];
  const alternative=others.length>1?field('Платеж для переноса',`<select id="alternative">${others.map(a=>choose(a.id,a.payee+' · '+rub(a.amount),id)).join('')}</select>`):'';
  showPanel(reason?'Как устранить разрыв':'Перенести '+label,`${issue}${alternative}
  <div class="identity"><span class="token blue">${icon('FileText',21)}</span><span><b>${e(t.payee)}</b><small>${e(t.doc)}</small></span><b class="num">${rub(t.amount)}</b></div>
@@ -210,7 +211,7 @@ function solve(){
  const k=risk(selected);if(!k)return;
  const need=-selected.balances[k];
  const others=Object.entries(selected.balances).filter(([a,b])=>a!==k&&bank[a].org===bank[k].org&&b>=need);
- const options=selected.docs.filter(t=>t.ac===k&&t.dir==='out'&&!t.done&&!t.fixed).sort((a,b)=>b.amount-a.amount);
+ const options=selected.docs.filter(t=>t.ac===k&&t.dir==='out'&&!t.done&&!t.fixed&&!paymentLocked(t)).sort((a,b)=>b.amount-a.amount);
  if(others.length||S.ac&&idsFor(S.org||bank[k].org).length>1){
    const all=calculate(S.data,S.day,S.day,idsFor(bank[k].org))[0].balances;
    const from=Object.keys(all).find(a=>a!==k&&all[a]>=need);
@@ -270,13 +271,99 @@ function showContacts(){
  return accordionLink('contact','Building2',p,'Операций за период — '+group.length,'',group[0].id);
  }).join('')+(people.length?'':'<p class="hint">В этом периоде нет контрагентов.</p>'));
 }
+
+ // Mass payment UI uses the same obligations as the calendar.
+ let batchIds=new Set(),batchMode='period',batchFrom=TODAY,batchTo=TODAY;
+ function batchCandidates(){
+   return S.data.filter(t=>t.dir==='out'&&!t.done&&t.day&&t.day>=batchFrom&&t.day<=batchTo&&scope.includes(t.ac))
+     .sort((a,b)=>a.day.localeCompare(b.day)||a.ac.localeCompare(b.ac)||a.payee.localeCompare(b.payee));
+ }
+ function selectAllBatch(){batchIds=new Set(batchCandidates().filter(t=>payable(t)).map(t=>t.id))}
+ function setBatchRange(mode){
+   batchMode=mode;
+   if(mode==='today'){batchFrom=TODAY;batchTo=TODAY}
+   else if(mode==='day'){batchFrom=S.day;batchTo=S.day}
+   else if(mode==='week'){batchFrom=TODAY;batchTo=shift(TODAY,6-weekday(TODAY))}
+   else if(mode==='period'){batchFrom=rows[0].day;batchTo=rows.at(-1).day}
+   else {batchFrom=TODAY;batchTo=shift(TODAY,6)}
+   selectAllBatch();
+ }
+ function paymentSelection(mode='period',ids=null){
+   setBatchRange(mode);if(ids)batchIds=new Set(ids);drawPaymentSelection();
+ }
+ function drawPaymentSelection(){
+   const list=batchCandidates(),allowed=list.filter(t=>payable(t)),valid=new Set(allowed.map(t=>t.id));
+   batchIds=new Set([...batchIds].filter(id=>valid.has(id)));
+   const picked=allowed.filter(t=>batchIds.has(t.id)),total=picked.reduce((n,t)=>n+t.amount,0);
+   const options=[['today','Сегодня'],['day','Выбранный день'],['week','До конца недели'],['period','Текущий период'],['custom','Произвольный период']];
+   const select='<select id="pay-range">'+options.map(([id,label])=>choose(id,label,batchMode)).join('')+'</select>';
+   const dates=batchMode==='custom'?'<div class="two">'+field('С','<input type="date" id="pay-from" min="'+TODAY+'" max="'+END+'" value="'+batchFrom+'">')+field('По','<input type="date" id="pay-to" min="'+TODAY+'" max="'+END+'" value="'+batchTo+'">')+'</div>':'';
+   const renderList=list.map(t=>`<label class="pay-list-row ${payable(t)?'':'pay-disabled'}"><input class="pay-check" type="checkbox" data-pay-batch="${e(t.id)}" ${batchIds.has(t.id)?'checked':''} ${payable(t)?'':'disabled'}><span><b>${e(t.payee)}</b><small>${shortDate(t.day)} · ${e(t.doc)}</small><small>${e(companies[bank[t.ac].org])} · ${e(bankName(t.ac))}</small><small class="${t.pending?'pending':t.paymentStatus==='sent'?'green':''}">${paymentLabel(t)}</small></span><strong class="num">${rub(t.amount)}</strong></label>`).join('');
+   showPanel('К оплате',field('Период',select)+dates+
+     '<p class="panel-caption">'+longDate(batchFrom)+' — '+longDate(batchTo)+' · '+e(companies[S.org]||'Все организации')+(S.ac?' · '+e(bankName(S.ac)):'')+'</p>'+
+     panelInfo('Выберите расходы. Заявки на согласовании и отправленные платежи недоступны для повторной оплаты.')+
+     `<div class="pay-select-all"><label><input type="checkbox" class="pay-check" data-pay-all-batch ${allowed.length&&picked.length===allowed.length?'checked':''} ${allowed.length?'':'disabled'}> Выбрать все</label><b>${picked.length} из ${allowed.length}</b></div>`+
+     (renderList||'<p class="hint">В этом периоде нет запланированных расходов.</p>')+
+     '<div class="fin-line grand"><span>Выбрано к оплате</span><b>'+rub(total)+'</b></div>',
+     xbtn+primary('pay-prepare','Подготовить платежи',picked.length?'':'disabled'));
+   $('#pay-range').onchange=ev=>{setBatchRange(ev.target.value);drawPaymentSelection()};
+   for(const id of ['pay-from','pay-to'])if($('#'+id))$('#'+id).onchange=ev=>{
+     if(!ev.target.value||ev.target.value<TODAY||ev.target.value>END)return;
+     if(id==='pay-from'){batchFrom=ev.target.value;if(batchTo<batchFrom)batchTo=batchFrom}
+     else{batchTo=ev.target.value;if(batchFrom>batchTo)batchFrom=batchTo}
+     selectAllBatch();drawPaymentSelection();
+   };
+ }
+ function preparePayments(){
+   const groups=paymentGroups(S.data,[...batchIds]),count=groups.reduce((n,g)=>n+g.docs.length,0),total=groups.reduce((n,g)=>n+g.amount,0);
+   if(!count)return drawPaymentSelection();
+   const shortage=groups.some(g=>g.shortage>0),allCreated=groups.every(g=>g.docs.every(t=>t.paymentStatus==='created'));
+   const body=Object.entries(companies).map(([org,name])=>{
+     const list=groups.filter(g=>bank[g.ac].org===org);if(!list.length)return '';
+     return '<h3 class="panel-subtitle">'+e(name)+'</h3>'+idsFor(org).map(ac=>{
+       const account=list.filter(g=>g.ac===ac);if(!account.length)return '';
+       return '<div class="pay-account"><h4>'+icon('Landmark',19)+' '+e(bankName(ac))+' <b>'+rub(account.reduce((n,g)=>n+g.amount,0))+'</b></h4>'+account.map(g=>`<div class="pay-group"><div class="fin-line"><b>${longDate(g.day)}</b><b>${rub(g.amount)}</b></div><div class="fin-line"><span>${g.actual?'Доступно по выписке (демо)':'Доступно по прогнозу'}</span><b>${rub(g.available)}</b></div>${g.shortage?panelInfo('Не хватает <b>'+rub(g.shortage)+'</b>. Исключите часть документов или измените дату / счет до создания поручений.','warn'):panelInfo('Средств достаточно для выбранных платежей.','ok')}${g.otherPlanned?'<p class="hint">Другие расходы по плану: '+rub(g.otherPlanned)+'</p>':''}${g.docs.map(t=>`<div class="fin-line pay-doc"><span>${e(t.payee)}<small>${e(t.doc)} · ${t.paymentStatus==='created'?'Поручение создано':'Будет создано'}</small></span><b>${rub(t.amount)}</b></div>`).join('')}</div>`).join('')+'</div>';
+     }).join('');
+   }).join('');
+   showPanel('Подготовка платежей',`<div class="hero-amount">${rub(total)}</div><p class="panel-caption">Выбрано документов: ${count}</p>`+
+     panelInfo('Демо: поручения создаются в браузере. Отправка в банк имитируется. Для будущих дат проверяется прогноз, в реальном Saby — актуальный остаток перед исполнением.')+body+
+     (shortage?panelInfo('Отправка недоступна: есть дефицит. Можно создать поручения без отправки либо изменить выбор.','warn'):''),
+     '<div class="pay-foot"><button class="secondary" data-act="pay-back">Назад</button>'+(!allCreated?primary('pay-create','Создать платежные поручения'):'')+primary('pay-send',allCreated?'Отправить в банк (демо)':'Создать и отправить в банк (демо)',shortage?'disabled':'')+'</div>');
+ }
+ function executePayments(send){
+   const count=paymentGroups(S.data,[...batchIds]).reduce((n,g)=>n+g.docs.length,0);
+   if(!count)return;
+   try{
+     const items=applyPayments(S.data,[...batchIds],send);
+     dayPaymentIds.clear();
+     confirmChange(items,S.day,send?'Отправка в банк имитирована · '+count:'Платежные поручения созданы · '+count);
+   }catch(err){toast(err.message)}
+ }
+ function showPaymentOrder(t){
+   showPanel(t.paymentStatus==='sent'?'Отправлено в банк (демо)':'Платежное поручение',`<div class="identity"><span class="token blue">${icon('FileText',22)}</span><span><b>${e(t.payee)}</b><small>${e(t.doc)}</small></span></div><div class="hero-amount">−${rub(t.amount)}</div><dl class="facts"><dt>Статус</dt><dd>${paymentLabel(t)}</dd><dt>Поручение</dt><dd>${e(t.paymentNumber)}</dd><dt>Дата оплаты по плану</dt><dd>${longDate(t.day,true)}</dd><dt>Счет</dt><dd>${e(bankName(t.ac))}</dd></dl>`+
+   panelInfo(t.paymentStatus==='sent'?'Отправка имитирована. Расход остается в прогнозе, пока не подтвержден выпиской. Реальный платеж не отправлялся.':'Поручение создано в демо. Для изменения даты, счета или суммы сначала отмените подготовку.'),
+   t.paymentStatus==='created'?'<button class="secondary" data-act="pay-cancel" data-id="'+e(t.id)+'">Отменить подготовку</button>'+primary('pay-one','К отправке','data-id="'+e(t.id)+'"'):primary('close','Закрыть'));
+ }
+ document.addEventListener('change',ev=>{
+   const el=ev.target;
+   if(el.hasAttribute('data-pay-day')||el.hasAttribute('data-pay-all-day')){
+     if(el.hasAttribute('data-pay-all-day'))dayPaymentIds=new Set(el.checked?selected.docs.filter(t=>payable(t)).map(t=>t.id):[]);
+     else if(el.checked)dayPaymentIds.add(el.dataset.payDay);else dayPaymentIds.delete(el.dataset.payDay);
+     const scroll=$('.doc-list')?.scrollTop||0;detailView();if($('.doc-list'))$('.doc-list').scrollTop=scroll;
+   }else if(el.hasAttribute('data-pay-batch')||el.hasAttribute('data-pay-all-batch')){
+     if(el.hasAttribute('data-pay-all-batch')){if(el.checked)selectAllBatch();else batchIds.clear()}
+     else if(el.checked)batchIds.add(el.dataset.payBatch);else batchIds.delete(el.dataset.payBatch);
+     const scroll=$('.panel-body')?.scrollTop||0;drawPaymentSelection();if($('.panel-body'))$('.panel-body').scrollTop=scroll;
+   }
+ });
+
 function help(){
  showPanel('Платежный календарь',`<p class="panel-caption">Демонстрация на 17 декабря 2026 года</p>
   ${panelInfo('Данные вымышлены. Макет хранит изменения в этом браузере и не отправляет платежи в банк.')}
   <h3 class="panel-subtitle">Как проверить перенос платежа</h3>
   <ol class="guide"><li>Откройте 22 декабря в календаре ООО «Маяк». В исходном примере не хватает 180 000 ₽.</li><li>Нажмите «Что делать?». Календарь предложит оставить 240 000 ₽ на 22 декабря и перенести 180 000 ₽ на следующий день.</li><li>Сравните остатки за оба дня и нажмите «Перенести». В начальном примере разрыв исчезнет.</li></ol>
   <h3 class="panel-subtitle">Другие возможности</h3>
-  <p class="purpose">Выберите день на графике или в таблице. Нажмите на документ для просмотра и редактирования. Плановый платеж можно перетащить мышью на другую дату.</p>
+  <p class="purpose">Выберите день на графике или в таблице. Нажмите на документ для просмотра и редактирования. Плановый платеж можно перетащить мышью на другую дату.</p><p class="purpose">Отметьте расходы за день и нажмите «Оплатить» или откройте «К оплате» для периода. Поручения и отправка в банк имитируются, без реальных платежей.</p>
   <p class="purpose">Показаны данные с сентября 2026 по март 2027 года. Прошедшие платежи доступны для просмотра. В меню можно выгрузить план или сбросить изменения.</p>`,
   '<button class="link" data-act="reset">Сбросить демо</button>'+primary('example','Открыть 22 декабря'));
 }
@@ -310,6 +397,14 @@ function dispatch(a,el){
   case 'hide-toast':$('#toast').hidden=true;break;
   case 'close':closePanel();break;
   case 'help':help();break;
+   case 'pay-period':paymentSelection('period');break;
+   case 'pay-day':paymentSelection('day',[...dayPaymentIds]);break;
+   case 'pay-one':if(t&&payable(t)){setBatchRange('day');batchFrom=t.day;batchTo=t.day;batchIds=new Set([t.id]);preparePayments()}break;
+   case 'pay-prepare':preparePayments();break;
+   case 'pay-back':drawPaymentSelection();break;
+   case 'pay-create':executePayments(false);break;
+   case 'pay-send':executePayments(true);break;
+   case 'pay-cancel':if(t?.paymentStatus==='created'){confirmChange(S.data.map(x=>x===t?{...x,paymentStatus:undefined,paymentNumber:undefined}:x),S.day,'Подготовка платежа отменена')}break;
   case 'today':pick(TODAY);break;
   case 'jump':closePanel();pick(id);break;
   case 'example':closePanel();S.org='mayak';S.ac='';S.tab='docs';S.mode='month';pick(INITIAL);break;
@@ -341,7 +436,7 @@ function dispatch(a,el){
     openPop(el,opts);break
   }
   case 'choose-month':S.mode='month';pick(shift(id,Math.min(dd(S.day),dd(shift(month(id,1),-1)))-1));break;
-  case 'docmenu':if(t)openPop(el,menuOpt('open-doc',t.done?'Посмотреть документ':'Открыть операцию','FileText',id)+(!t.done&&!t.fixed?menuOpt('move','Перенести платеж','CalendarClock',id):'')+(!t.done&&idsFor(bank[t.ac].org).length>1?menuOpt('open-doc','Изменить счет','Wallet',id):'')+menuOpt('duplicate','Запланировать копию','Copy',id)+(t.manual?menuOpt('delete','Удалить из плана','Trash2',id):''));break;
+  case 'docmenu':if(t&&paymentLocked(t)){showPaymentOrder(t);break}if(t)openPop(el,menuOpt('open-doc',t.done?'Посмотреть документ':'Открыть операцию','FileText',id)+(!t.done&&!t.fixed?menuOpt('move','Перенести платеж','CalendarClock',id):'')+(!t.done&&idsFor(bank[t.ac].org).length>1?menuOpt('open-doc','Изменить счет','Wallet',id):'')+menuOpt('duplicate','Запланировать копию','Copy',id)+(t.manual?menuOpt('delete','Удалить из плана','Trash2',id):''));break;
   case 'open-doc':openEntry(id);break;
   case 'duplicate':{
     openEntry('',t.dir,{amount:t.amount,from:t.ac,to:t.to,day:afterToday(t.day)});
@@ -356,11 +451,11 @@ function dispatch(a,el){
   case 'cover':openEntry('','transfer',{from:id,to:risk(selected),amount:-selected.balances[risk(selected)]});break;
   case 'cover-in':openEntry('','in',{from:id,amount:-selected.balances[id]});break;
   case 'save':currentForm?.();break;
-  case 'delete':if(t?.manual)showPanel('Удалить из плана?',`<p>${e(t.payee)} · ${rub(t.amount)} за ${longDate(t.day)}. Остатки будут пересчитаны.</p>`,xbtn+`<button class="danger-btn" data-act="confirm-delete" data-id="${id}">Удалить</button>`,true);break;
-  case 'confirm-delete':if(t?.manual)confirmChange(S.data.filter(x=>x.id!==id),S.day,'Операция удалена');break;
+  case 'delete':if(t?.manual&&!paymentLocked(t))showPanel('Удалить из плана?',`<p>${e(t.payee)} · ${rub(t.amount)} за ${longDate(t.day)}. Остатки будут пересчитаны.</p>`,xbtn+`<button class="danger-btn" data-act="confirm-delete" data-id="${id}">Удалить</button>`,true);break;
+  case 'confirm-delete':if(t?.manual&&!paymentLocked(t))confirmChange(S.data.filter(x=>x.id!==id),S.day,'Операция удалена');break;
   case 'undo':if(undoSnapshot){S=undoSnapshot;undoSnapshot=null;persist();closePanel();render();toast('Изменение отменено')}break;
   case 'reset':showPanel('Вернуть исходный пример?',`<p>Изменения в демо будут сброшены. Откроется 22 декабря с кассовым разрывом 180 000 ₽.</p>`,xbtn+primary('confirm-reset','Сбросить демо'),true);break;
-  case 'confirm-reset':undoSnapshot=S;S=defaults();hiddenGroups.clear();expandedGroup='';closePanel();persist();render();toast('Исходные данные восстановлены',true);break;
+  case 'confirm-reset':undoSnapshot=S;dayPaymentIds.clear();S=defaults();hiddenGroups.clear();expandedGroup='';closePanel();persist();render();toast('Исходные данные восстановлены',true);break;
   case 'search':case 'allDocs':documentList('Документы',visibleItems(),`<div class="panel-caption">${rangeText()} · ${companies[S.org]||'Все организации'}</div>`);$('#query')?.focus();break;
   case 'contacts':showContacts();break;
   case 'contact':documentList(t.payee,visibleItems().filter(x=>x.payee===t.payee));break;
@@ -427,7 +522,7 @@ document.addEventListener('pointerdown',ev=>{
  const source=ev.target.closest('[data-movable] .doc-main');
  if(!source)return;
  const transaction=itemById(source.dataset.id);
- if(!transaction||transaction.done||transaction.fixed)return;
+ if(!transaction||transaction.done||transaction.fixed||paymentLocked(transaction))return;
  clearDrag();gesture={source,transaction,pid:ev.pointerId,x:ev.clientX,y:ev.clientY};
 });
 function dropTarget(ev){

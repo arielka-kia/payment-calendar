@@ -1,5 +1,5 @@
 'use strict';
-const {TODAY,START,END,INITIAL,companies,bank,idsFor,articles,date,shift,weekday,month,span,seed,calculate,changed,flow}=CalendarModel;
+const {TODAY,START,END,INITIAL,companies,bank,idsFor,articles,date,shift,weekday,month,span,seed,calculate,changed,flow,payable,paymentLocked,paymentGroups,applyPayments}=CalendarModel;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const names=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const monthNames='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ');
@@ -19,6 +19,8 @@ const btn=(a,ic,title,cls='',size=19,more='')=>`<button type="button" class="ico
 const tabs=(items,key,extra='')=>`<div class="tabs ${extra}">${items.map(([a,t])=>`<button type="button" data-act="${a}" aria-pressed="${key===a}">${t}</button>`).join('')}</div>`;
 const defaults=()=>({org:'mayak',ac:'',day:INITIAL,mode:'month',tab:'docs',data:seed()});
 const STORAGE='saby-bu-cashflow-sample-4';
+let dayPaymentIds=new Set();
+const paymentLabel=t=>t.done?(t.dir==='in'?'Получено':'Оплачено'):t.pending?'На согласовании':t.paymentStatus==='sent'?'Отправлено в банк':t.paymentStatus==='created'?'Платеж создан':t.dir==='out'?'К оплате':'';
 let S=defaults();
 try{
  const stored=JSON.parse(localStorage.getItem(STORAGE));
@@ -74,7 +76,8 @@ function topbar(){
       <button class="top-filter" data-act="account-menu" aria-haspopup="true">${icon('Wallet',18)}<span>${S.ac?bankName(S.ac):'Все счета'}</span>${icon('ChevronDown',15)}</button>
     </div>
     <div class="actions">
-      <button class="primary add-btn" data-act="add" title="Добавить операцию" aria-label="Добавить операцию">${icon('Plus',21)}<span>Добавить</span></button>
+      <button class="secondary pay-top" data-act="pay-period" title="Массовая оплата за период">К оплате</button>
+       <button class="primary add-btn" data-act="add" title="Добавить операцию" aria-label="Добавить операцию">${icon('Plus',21)}<span>Добавить</span></button>
       ${btn('more','EllipsisVertical','Другие действия','',21,'aria-haspopup="true"')}
     </div>`;
 }
@@ -254,14 +257,15 @@ function transaction(t,mode='main'){
  const incoming=t.dir==='in', internal=t.dir==='transfer'&&!S.ac;
  const [sym,hue]=categoryIcon(t);
  const amt=internal?t.amount:flow(t,scope)||flow(t,[t.ac]);
- const more=mode==='main',draggable=more&&!t.done&&!t.fixed&&!!t.day;
+ const more=mode==='main',draggable=more&&!t.done&&!t.fixed&&!paymentLocked(t)&&!!t.day;
  const sign=internal?'':amt>0?'+':'−';
  const sub=mode==='late'?'Срок '+longDate(t.due)+' · '+t.doc:mode==='search'?(t.day?shortDate(t.day):'Без даты')+' · '+t.doc:t.doc;
  return `<div class="doc-row ${t.done?'done':''}" data-doc="${t.id}" ${draggable?'data-movable="true"':''}>
- <button class="doc-main" data-act="open-doc" data-id="${t.id}" title="${e(t.payee)} · ${e(sub)}">
+ ${more&&t.dir==='out'&&!t.done?`<input type="checkbox" class="pay-check" data-pay-day="${e(t.id)}" aria-label="Выбрать ${e(t.payee)}" ${dayPaymentIds.has(t.id)&&payable(t)?'checked':''} ${payable(t)?'':'disabled'}>`:''}
+  <button class="doc-main" data-act="open-doc" data-id="${t.id}" title="${e(t.payee)} · ${e(sub)}">
  <span class="token ${hue}">${icon(sym,19)}</span>
  <span class="doc-lines"><span class="doc-title">${e(t.payee||'Без контрагента')}${t.done?icon('CheckCheck',15):''}</span>
- <span class="doc-sub">${e(sub)}${t.split?' · Часть':''}${t.pending?' · На согласовании':''}</span></span>
+ <span class="doc-sub">${e(sub)}${t.split?' · Часть':''}${!t.done&&paymentLabel(t)?` · <span class="pay-status ${t.pending?'pending':t.paymentStatus==='sent'?'green':''}">${paymentLabel(t)}</span>`:''}</span></span>
  <span class="doc-amt num ${amt>0&&!internal?'green':''}">${sign}${money(Math.abs(amt),true)}</span></button>
  ${more?btn('docmenu','Ellipsis','Действия с платежом','doc-dots',19,'data-id="'+t.id+'" aria-haspopup="true"'):''}</div>`;
 }
@@ -284,6 +288,10 @@ function groupBlock(list,id,label,cls=''){
 }
 function detailView(){
  const r=selected,bad=risk(r),problem=firstRisk(),docs=r.docs;
+ const eligible=docs.filter(t=>payable(t)),picked=eligible.filter(t=>dayPaymentIds.has(t.id));
+ dayPaymentIds=new Set(picked.map(t=>t.id));
+ const sum=picked.reduce((n,t)=>n+t.amount,0);
+ const toolbar=eligible.length?`<div class="pay-day-bar"><label><input type="checkbox" class="pay-check" data-pay-all-day aria-label="Выбрать все расходы дня" ${picked.length===eligible.length?'checked':''}> Все к оплате</label><span class="pay-day-total">${picked.length?picked.length+' · '+rub(sum):eligible.length+' доступно'}</span><button class="primary" data-act="pay-day" ${picked.length?'':'disabled'}>Оплатить</button></div>`:'';
  let alert='';
  if(bad){
    alert=`<div class="warning">${icon('TriangleAlert',19)}<span>${r.close<0?'Кассовый разрыв':'Дефицит · '+bank[bad].name} <b>${rub(r.close<0?-r.close:-r.balances[bad])}</b></span><button data-act="fix">Что делать?</button></div>`;
@@ -298,7 +306,7 @@ function detailView(){
    groupBlock(docs.filter(t=>flow(t,scope)<0),'out','Расходы')+
    groupBlock(docs.filter(t=>flow(t,scope)===0),'internal','Между счетами');
  if(!body)body=`<div class="empty">${icon('CalendarDays',36)}<b>Нет операций за этот день</b>${r.day>=TODAY?'<button class="link" data-act="add">Добавить операцию</button>':''}</div>`;
- $('#details').innerHTML=start+alert+'<div class="doc-list">'+body+'</div>'+
+ $('#details').innerHTML=start+alert+toolbar+'<div class="doc-list">'+body+'</div>'+
   `<button class="day-foot" data-act="accounts-day" title="Остатки по счетам"><span>На начало <strong class="num ${r.open<0?'red':''}">${rub(r.open)}</strong></span><span>На конец <strong class="num ${r.close<0?'red':''}">${rub(r.close)}</strong></span>${icon('ChevronRight',17)}</button>`;
 }
 function render(keep=false){
@@ -311,6 +319,6 @@ function render(keep=false){
 }
 function pick(day,fromList=false){
  if(!day||day<START||day>END)return;
- S.day=day;hiddenGroups.clear();expandedGroup='';persist();render(fromList);
+ if(S.day!==day)dayPaymentIds.clear();S.day=day;hiddenGroups.clear();expandedGroup='';persist();render(fromList);
  if(fromList&&matchMedia('(max-width: 879px)').matches)$('#details').scrollIntoView({behavior:'smooth',block:'start'});
 }

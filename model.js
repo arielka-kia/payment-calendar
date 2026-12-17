@@ -116,6 +116,33 @@ const CalendarModel = (() => {
     }
     return items.map(t=>t===src?{...t,...fields}:t);
   };
-  return {TODAY,START,END,INITIAL,companies,bank,idsFor,articles,date,shift,weekday,month,span,seed,calculate,changed,flow};
+
+  // Orders update existing obligations, rather than adding new cash-flow items.
+  const payable=(t,today=TODAY)=>t.dir==='out'&&!t.done&&!t.pending&&!!t.day&&t.day>=today&&t.paymentStatus!=='sent';
+  const paymentLocked=t=>['created','sent'].includes(t.paymentStatus);
+  function paymentGroups(items,chosen,today=TODAY){
+    const ids=new Set(chosen),groups=new Map();
+    for(const t of items.filter(t=>ids.has(t.id)&&payable(t,today))){
+      const key=t.ac+'|'+t.day;
+      if(!groups.has(key))groups.set(key,{ac:t.ac,day:t.day,docs:[],amount:0});
+      const g=groups.get(key);g.docs.push(t);g.amount+=t.amount;
+    }
+    return [...groups.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.ac.localeCompare(b.ac)).map(g=>{
+      const actual=g.day===today;
+      const data=actual?items.filter(t=>t.done&&t.day&&t.day<=today):items;
+      const row=calculate(data,g.day,g.day,[g.ac])[0];
+      const sent=items.filter(t=>!t.done&&t.paymentStatus==='sent'&&t.ac===g.ac&&t.day===g.day).reduce((s,t)=>s+t.amount,0);
+      const available=actual?row.close-sent:row.open+row.incoming-sent;
+      return {...g,actual,available,shortage:Math.max(0,g.amount-available),otherPlanned:actual?0:Math.max(0,row.outgoing-g.amount-sent)};
+    });
+  }
+  function applyPayments(items,chosen,send=false,today=TODAY){
+    const ids=new Set(chosen),groups=paymentGroups(items,chosen,today);
+    const valid=new Set(groups.flatMap(g=>g.docs.map(t=>t.id)));
+    if(!valid.size||valid.size!==ids.size)throw new Error('В выборке есть недоступные для оплаты документы.');
+    if(send&&groups.some(g=>g.shortage>0))throw new Error('Недостаточно средств на одном или нескольких счетах.');
+    return items.map(t=>valid.has(t.id)?{...t,paymentStatus:send?'sent':'created',paymentNumber:t.paymentNumber||('ПП-'+t.id)}:t);
+  }
+  return {TODAY,START,END,INITIAL,companies,bank,idsFor,articles,date,shift,weekday,month,span,seed,calculate,changed,flow,payable,paymentLocked,paymentGroups,applyPayments};
 })();
 if(typeof module!=='undefined') module.exports=CalendarModel;
