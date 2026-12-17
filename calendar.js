@@ -22,7 +22,7 @@ const STORAGE='saby-bu-cashflow-sample-4';
 let S=defaults();
 try{
  const stored=JSON.parse(localStorage.getItem(STORAGE));
- if(stored&&Array.isArray(stored.data)&&stored.day>=START&&stored.day<=END&&idsFor(stored.org,stored.ac).length) S={...S,...stored};
+ if(stored&&Array.isArray(stored.data)&&stored.day>=START&&stored.day<=END&&idsFor(stored.org,stored.ac).length) S={...S,...stored,data:stored.data.map(t=>t.article==='Прочие выплаты'?{...t,article:'Прочие расходы'}:t)};
 }catch{}
 let rows=[],selected,scope=[],todayBalances={},hiddenGroups=new Set(),openMoney=true,mini=false,expandedGroup='',toastTimeout,undoSnapshot=null;
 const navEntries=[['contacts','ContactRound','Контакты'],['tasks','ListChecks','Задачи'],['allDocs','Files','Документы']];
@@ -208,7 +208,7 @@ function chartTip(ev){
  hair.setAttribute('visibility','visible');
  hair.lastElementChild.setAttribute('cy',p.y);hair.lastElementChild.setAttribute('fill',d.close<0?'#ec5a52':'#218cf1');
  tip.innerHTML=`<b>${longDate(d.day)}, ${shorts[weekday(d.day)].toLowerCase()}</b>
- <dl><dt>На начало</dt><dd>${rub(d.open)}</dd><dt>Поступления</dt><dd class="green">${rub(d.incoming)}</dd><dt>Выплаты</dt><dd>${rub(d.outgoing)}</dd><dt>Остаток</dt><dd class="${d.close<0?'red':''}">${rub(d.close)}</dd></dl>`;
+ <dl><dt>На начало</dt><dd>${rub(d.open)}</dd><dt>Поступления</dt><dd class="green">${rub(d.incoming)}</dd><dt>Расходы</dt><dd>${rub(d.outgoing)}</dd><dt>Остаток</dt><dd class="${d.close<0?'red':''}">${rub(d.close)}</dd></dl>`;
  tip.hidden=false;
  const rect=$('#chart').getBoundingClientRect(),x=rect.left+p.x;
  tip.style.left=(x+tip.offsetWidth+20>rect.right?x-tip.offsetWidth-15:x+15)+'px';
@@ -221,7 +221,7 @@ function daily(keep=false){
  $('#calendar').innerHTML=`
  <div class="section-head days-title"><h2>Платежи по дням<span class="unit">, ₽</span></h2>
    ${n?`<button data-act="late" class="late">${icon('Clock3',16)} Просрочено <b>${n}</b></button>`:`<button data-act="export" class="link">${icon('Download',16)} Выгрузить</button>`}</div>
- <div class="day-grid cols"><span>Дата</span><span>Поступления</span><span>Выплаты</span><span>Остаток</span></div>
+ <div class="day-grid cols"><span>Дата</span><span>Поступления</span><span>Расходы</span><span>Остаток</span></div>
  <div id="day-scroll">${rows.map((r,i)=>{
   const w=weekday(r.day),deficit=risk(r),isNow=r.day===TODAY;
   return `<button class="day-grid day-row ${w>=5?'rest':''} ${isNow?'now':''} ${deficit?'risk':''}" data-act="pick" data-day="${r.day}" aria-label="${longDate(r.day)}. Остаток ${rub(r.close)}${deficit?'. Кассовый разрыв':''}" aria-pressed="${S.day===r.day}">
@@ -295,7 +295,7 @@ function detailView(){
  ${tabs([['docs','Документы'],['groups','Статьи']],S.tab,'doc-toggle')}
  ${btn('search','Search','Поиск по документам','search',19)}</div>`;
  let body=groupBlock(docs.filter(t=>flow(t,scope)>0),'in','Поступления','green')+
-   groupBlock(docs.filter(t=>flow(t,scope)<0),'out','Выплаты')+
+   groupBlock(docs.filter(t=>flow(t,scope)<0),'out','Расходы')+
    groupBlock(docs.filter(t=>flow(t,scope)===0),'internal','Между счетами');
  if(!body)body=`<div class="empty">${icon('CalendarDays',36)}<b>Нет операций за этот день</b>${r.day>=TODAY?'<button class="link" data-act="add">Добавить операцию</button>':''}</div>`;
  $('#details').innerHTML=start+alert+'<div class="doc-list">'+body+'</div>'+

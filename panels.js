@@ -84,7 +84,7 @@ function attachForm(read){
 }
 function showReadOnly(t){
  const [ic,hue]=categoryIcon(t);
- showPanel(t.dir==='in'?'Поступление':'Выплата',`
+ showPanel(t.dir==='in'?'Поступление':'Расход',`
  <div class="identity"><span class="token ${hue}">${icon(ic,22)}</span><span><b>${e(t.payee)}</b><small>${e(t.doc)}</small></span></div>
  <div class="hero-amount ${t.dir==='in'?'green':''}">${t.dir==='in'?'+':'−'}${rub(t.amount)}</div>
  <dl class="facts"><dt>Статус</dt><dd class="green">${t.dir==='in'?'Получено':'Оплачено'}</dd>
@@ -102,10 +102,10 @@ function openEntry(id='',kind='out',settings={}){
  const ac=settings.from||t?.ac||scope.find(k=>!transfer||idsFor(bank[k].org).length>1)||'sber';
  const org=bank[ac].org;
  const dt=settings.day||afterToday(t?.day||S.day);
- const payee=t?.payee||'', title=t?(transfer?'Перевод':incoming?'Плановое поступление':'Плановая выплата'):'Новая операция';
+ const payee=t?.payee||'', title=t?(transfer?'Перевод':incoming?'Плановое поступление':'Плановый расход'):'Новая операция';
  const entryId=t?.id||newId(), defaultsAmt=t?.amount||settings.amount;
- const picker= !t?tabs([['new-out','Выплата'],['new-in','Поступление'],['new-transfer','Перевод']],'new-'+dir,'editor-tabs'):'';
- const meta=t?`<div class="source"><span>${icon('FileText',18)} ${e(t.doc)}</span>${t.pending?'<span class="pending">На согласовании</span>':t.fixed?'<span>Обязательная выплата</span>':''}</div>
+ const picker= !t?tabs([['new-out','Расход'],['new-in','Поступление'],['new-transfer','Перевод']],'new-'+dir,'editor-tabs'):'';
+ const meta=t?`<div class="source"><span>${icon('FileText',18)} ${e(t.doc)}</span>${t.pending?'<span class="pending">На согласовании</span>':t.fixed?'<span>Обязательный расход</span>':''}</div>
  ${!transfer&&t.due?`<p class="hint">Срок по документу — ${longDate(t.due,true)}</p>`:''}`:'';
  let body;
  if(transfer){
@@ -116,7 +116,7 @@ function openEntry(id='',kind='out',settings={}){
  const note=t?.note||'';
  showPanel(title,`${picker}${meta}<form id="editor">${body}
   <div class="two">${field('Сумма',amtInput(defaultsAmt))}${field('Плановая дата',dayInput(dt,t?.fixed))}</div>
-  ${t?.fixed?'<p class="hint">Дата обязательной выплаты закреплена.</p>':''}
+  ${t?.fixed?'<p class="hint">Дата обязательного расхода закреплена.</p>':''}
   ${!transfer?field('Комментарий',`<textarea name="note" rows="2" maxlength="280" placeholder="Назначение платежа">${e(note)}</textarea>`):''}
   ${t&&!t.fixed&&t.day?`<button type="button" data-act="move" class="split-link" data-id="${id}">${icon('CalendarClock',19)} Перенести целиком или частично</button>`:''}
   <div id="preview"></div></form>`,
@@ -244,19 +244,19 @@ function bankPanel(day){
  showPanel('Остатки по счетам',`<p class="panel-caption">${day===TODAY?'На сегодня':(day<TODAY?'По выписке':'По плану')}, ${longDate(day,true)}</p>`+Object.entries(companies).filter(([k])=>!S.org||k===S.org).map(([id,name])=>{
     const seq=idsFor(id);
     return `<h3 class="panel-subtitle">${name}</h3>`+seq.map(k=>accordionLink('bank-view','Landmark',bankName(k),'Посмотреть календарь',`<b class="num ${all.balances[k]<0?'red':''}">${rub(all.balances[k])}</b>`,k)).join('')+`<div class="fin-line grand">Всего <b>${rub(seq.reduce((n,k)=>n+all.balances[k],0))}</b></div>`;
- }).join('')+panelInfo('При смене счета календарь покажет только его поступления, выплаты и остаток.'),S.org!=='line'?primary('new-transfer','Перевод между счетами'):'');
+ }).join('')+panelInfo('При смене счета календарь покажет только его поступления, расходы и остаток.'),S.org!=='line'?primary('new-transfer','Перевод между счетами'):'');
 }
 function report(){
  const sum=k=>rows.reduce((a,r)=>a+r[k],0);
- const amounts=[['Остаток на начало',rows[0].open],['Поступления',sum('incoming')],['Выплаты',-sum('outgoing')],['Остаток на конец',rows.at(-1).close]];
+ const amounts=[['Остаток на начало',rows[0].open],['Поступления',sum('incoming')],['Расходы',-sum('outgoing')],['Остаток на конец',rows.at(-1).close]];
  const risks=rows.filter(r=>risk(r));
  showPanel('Движение денег',`<div class="panel-caption">${rangeText()} · ${S.ac?bankName(S.ac):companies[S.org]||'Все организации'}</div>
  ${amounts.map(([l,v],i)=>`<div class="fin-line ${i===3?'grand':''}"><span>${l}</span><b class="${i===1?'green':i===3&&v<0?'red':''}">${rub(v)}</b></div>`).join('')}
  <h3 class="panel-subtitle">Кассовые разрывы по счетам</h3>${risks.map(r=>accordionLink('jump','TriangleAlert',longDate(r.day),bankName(risk(r)),`<b class="red">${rub(r.balances[risk(r)])}</b>`,r.day)).join('')||panelInfo('На выбранный период денег хватает.','ok')}
- <h3 class="panel-subtitle">Выплаты по статьям</h3>${[...new Set(visibleItems().filter(t=>flow(t,scope)<0).map(t=>t.article))].map(a=>`<div class="fin-line"><span>${e(a)}</span><b>${rub(visibleItems().filter(t=>t.article===a&&flow(t,scope)<0).reduce((s,t)=>s+t.amount,0))}</b></div>`).join('')||'<p class="hint">Выплат за период нет.</p>'}`,primary('export','Скачать CSV'));
+ <h3 class="panel-subtitle">Расходы по статьям</h3>${[...new Set(visibleItems().filter(t=>flow(t,scope)<0).map(t=>t.article))].map(a=>`<div class="fin-line"><span>${e(a)}</span><b>${rub(visibleItems().filter(t=>t.article===a&&flow(t,scope)<0).reduce((s,t)=>s+t.amount,0))}</b></div>`).join('')||'<p class="hint">Расходов за период нет.</p>'}`,primary('export','Скачать CSV'));
 }
 function exportFile(){
- const fields=[['Дата','День недели','На начало, ₽','Поступления, ₽','Выплаты, ₽','Остаток, ₽','Организация','Счет']];
+ const fields=[['Дата','День недели','На начало, ₽','Поступления, ₽','Расходы, ₽','Остаток, ₽','Организация','Счет']];
  rows.forEach(r=>fields.push([shortDate(r.day)+'.'+r.day.slice(0,4),shorts[weekday(r.day)],...[r.open,r.incoming,r.outgoing,r.close].map(v=>(v/100).toFixed(2).replace('.',',')),companies[S.org]||'Все организации',S.ac?bankName(S.ac):'Все счета']));
  const csv='\ufeff'+fields.map(row=>row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(';')).join('\r\n');
  const link=document.createElement('a'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
